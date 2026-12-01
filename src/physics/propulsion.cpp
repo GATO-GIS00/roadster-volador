@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-// ---------------------------------------------------------------- montaje
+// --------------------------------(GATO GIS00)-------------------------------- montaje
 
 // 4 principales en la trasera, a la altura del centro de masas y simétricas
 // en Z: empujan hacia delante sin generar par.
@@ -40,7 +40,7 @@ void activarToberas(Propulsion& p, const MandosPropulsion& m) {
     p.toberas[T_DELANTE_DERECHA].activa   = m.guinada < 0;
 }
 
-// ---------------------------------------------------------------- empuje
+// --------------------------------(GATO GIS00)-------------------------------- empuje
 
 float caudalMasico(float empuje) {
     return empuje / VE;
@@ -69,7 +69,7 @@ void aplicarPropulsion(Propulsion& p, RigidBody& c) {
     }
 }
 
-// ---------------------------------------------------------------- gas
+// --------------------------------(GATO GIS00)-------------------------------- gas
 
 void gastarGas(Propulsion& p, float dt) {
     for (const Tobera& t : p.toberas)
@@ -86,7 +86,7 @@ float masaTotal(const Propulsion& p) {
     return MASA_COCHE + p.gas;
 }
 
-// ---------------------------------------------------------------- HUD
+// --------------------------------(GATO GIS00)-------------------------------- HUD
 
 // Gas ideal a temperatura constante: P proporcional a la masa que queda.
 float presionCOPV(const Propulsion& p) {

@@ -9,6 +9,7 @@
 #include "physics/propulsion.h"
 #include "physics/rigidbody.h"
 #include "physics/wheels.h"
+#include "render/camaras.h"
 #include "render/chorros.h"
 #include "world.h"
 
@@ -142,15 +143,30 @@ static void dibujarCoche(Model& modelo, const RigidBody& c) {
     DrawModel(modelo, aRaylib(c.posicion), 1.0f, WHITE);
 }
 
-// Cámara de persecución: detrás y por encima, siguiendo el rumbo del coche.
-static void seguirCoche(Camera3D& cam, const RigidBody& c, float frame) {
-    Vec3 adelante = direccionAMundo(c, {1, 0, 0});
-    Vec3 plano = normalize(Vec3{adelante.x, 0, adelante.z});
-    if (length(plano) < 0.1f) plano = {1, 0, 0};
-    Vec3 deseada = c.posicion - plano * 9.0f + Vec3{0, 3.2f, 0};
-    float k = 1.0f - std::exp(-5.0f * frame);
-    cam.position = Vector3Lerp(cam.position, aRaylib(deseada), k);
-    cam.target = aRaylib(c.posicion + Vec3{0, 0.6f, 0});
+// Todo lo que se ve en 3D, con la cámara que se le pase (pantalla o recuadro).
+struct Escena {
+    const Mundo& mundo;
+    Model& coche;
+    const Simulacion& sim;
+    const Chorros& chorros;
+};
+
+static void dibujarEscena(const Escena& e, const Camera3D& camara) {
+    ClearBackground({135, 180, 225, 255});
+    BeginMode3D(camara);
+    dibujarMundo(e.mundo);
+    dibujarCoche(e.coche, e.sim.coche);
+    dibujarChorros(e.chorros);  // al final: son semitransparentes
+    EndMode3D();
+}
+
+// La vista lateral se pinta en su RenderTexture antes de dibujar la pantalla.
+static void pintarRecuadro(Camaras& cam, const Escena& e) {
+    if (!recuadroVisible(cam)) return;
+    prepararRecuadro(cam);
+    BeginTextureMode(cam.recuadro);
+    dibujarEscena(e, cam.lateral);
+    EndTextureMode();
 }
 
 static void dibujarHudConduccion(const Simulacion& s) {
@@ -173,31 +189,75 @@ static void dibujarHudPropulsion(const Propulsion& p) {
     DrawText(TextFormat("Delta-v: %4.1f m/s (%3.0f km/h)", dv, dv * 3.6f), 24, 268, 20, RAYWHITE);
 }
 
-static void dibujarHud(const Simulacion& s) {
-    dibujarHudConduccion(s);
-    dibujarHudPropulsion(s.propulsion);
+// Ayuda de teclas, abajo a la izquierda (se oculta con H).
+static void dibujarAyuda(const Camaras& cam) {
     int y = GetScreenHeight();
+    DrawText(TextFormat("C camara (%s)  V recuadro  H ayuda  F11 pantalla completa", nombreModo(cam.modo)),
+             12, y - 76, 18, RAYWHITE);
     DrawText("W/S acelerar/frenar  A/D girar  R reiniciar", 12, y - 52, 18, RAYWHITE);
     DrawText("ESPACIO principales  I/K cabeceo  J/L guinada  U/O alabeo", 12, y - 28, 18, RAYWHITE);
+}
+
+static void dibujarHud(const Simulacion& s, const Camaras& cam, bool verAyuda) {
+    dibujarHudConduccion(s);
+    dibujarHudPropulsion(s.propulsion);
+    if (verAyuda) dibujarAyuda(cam);
     DrawFPS(GetScreenWidth() - 90, 12);
+}
+
+// ---------------------------------------------------------------- ventana y cámaras
+
+constexpr int ANCHO_VENTANA = 1280, ALTO_VENTANA = 720;
+
+// F11: pantalla completa a 1920x1080, y vuelta a la ventana de 1280x720.
+static void alternarPantallaCompleta() {
+    if (IsWindowFullscreen()) {
+        ToggleFullscreen();
+        SetWindowSize(ANCHO_VENTANA, ALTO_VENTANA);
+    } else {
+        SetWindowSize(1920, 1080);
+        ToggleFullscreen();
+    }
+}
+
+// ¿Está pulsando alguna tecla de conducción o de toberas? (corta el giro de presentación)
+static bool hayTeclaConduccion() {
+    const int teclas[] = {KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE,
+                          KEY_I, KEY_K, KEY_J, KEY_L, KEY_U, KEY_O};
+    for (int t : teclas)
+        if (IsKeyDown(t)) return true;
+    return false;
+}
+
+static void teclasDeVentana(Camaras& cam, bool& verAyuda) {
+    if (IsKeyPressed(KEY_C)) siguienteModo(cam);
+    if (IsKeyPressed(KEY_V)) cam.verRecuadro = !cam.verRecuadro;
+    if (IsKeyPressed(KEY_H)) verAyuda = !verAyuda;
+    if (IsKeyPressed(KEY_F11)) alternarPantallaCompleta();
 }
 
 // --------------------------------(GATO GIS00)-------------------------------- main
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
-    InitWindow(1280, 720, "Roadster volador");
+    InitWindow(ANCHO_VENTANA, ALTO_VENTANA, "Roadster volador");
 
     Shader shader;
     Model coche = cargarCoche(shader);
     Mundo mundo = crearMundo();
     Simulacion sim = crearSimulacion();
     Chorros chorros;
-    Camera3D camara{{-9, 4, 0}, {0, 0.6f, 0}, {0, 1, 0}, 55.0f, CAMERA_PERSPECTIVE};
+    Camaras camaras = crearCamaras(sim.coche);
+    Escena escena{mundo, coche, sim, chorros};
+    bool verAyuda = true;
 
     float acumulador = 0;
     while (!WindowShouldClose()) {
-        if (IsKeyPressed(KEY_R)) sim = crearSimulacion();
+        if (IsKeyPressed(KEY_R)) {
+            sim = crearSimulacion();
+            empezarIntro(camaras, sim.coche);
+        }
+        teclasDeVentana(camaras, verAyuda);
 
         // Paso fijo: la física siempre avanza en trozos de DT, pase lo que pase con los FPS.
         float frame = std::fmin(GetFrameTime(), MAX_FRAME);
@@ -209,18 +269,17 @@ int main() {
         }
 
         actualizarChorros(chorros, sim.propulsion, sim.coche, frame);
-        seguirCoche(camara, sim.coche, frame);
+        actualizarCamaras(camaras, sim.coche, hayTeclaConduccion(), frame);
+
+        pintarRecuadro(camaras, escena);
         BeginDrawing();
-        ClearBackground({135, 180, 225, 255});
-        BeginMode3D(camara);
-        dibujarMundo(mundo);
-        dibujarCoche(coche, sim.coche);
-        dibujarChorros(chorros);  // al final: son semitransparentes
-        EndMode3D();
-        dibujarHud(sim);
+        dibujarEscena(escena, camaras.principal);
+        dibujarRecuadro(camaras);
+        dibujarHud(sim, camaras, verAyuda);
         EndDrawing();
     }
 
+    liberarCamaras(camaras);
     UnloadModel(coche);
     UnloadShader(shader);
     CloseWindow();
