@@ -32,6 +32,9 @@ struct Ruedas {
 
 Ruedas crearRuedas();
 
+// true si las 4 ruedas tocan algo (suelo, rampa...).
+bool cuatroRuedasEnSuelo(const Ruedas& ruedas);
+
 // Aplica al chasis las fuerzas de suspensión y neumáticos de este paso.
 void actualizarRuedas(Ruedas& ruedas, RigidBody& coche, const Mundo& mundo,
                       const EntradaConduccion& entrada, float dt);

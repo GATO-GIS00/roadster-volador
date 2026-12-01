@@ -94,3 +94,9 @@ void actualizarRuedas(Ruedas& ruedas, RigidBody& c, const Mundo& m,
         }
     }
 }
+
+bool cuatroRuedasEnSuelo(const Ruedas& ruedas) {
+    for (const Rueda& r : ruedas.r)
+        if (!r.enContacto) return false;
+    return true;
+}

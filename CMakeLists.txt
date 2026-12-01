@@ -30,6 +30,8 @@ add_executable(roadster_volador
   src/physics/rigidbody.cpp
   src/physics/wheels.cpp
   src/physics/contacts.cpp
+  src/physics/propulsion.cpp
+  src/render/chorros.cpp
 )
 target_include_directories(roadster_volador PRIVATE src)
 target_link_libraries(roadster_volador PRIVATE raylib)

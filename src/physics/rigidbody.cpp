@@ -19,6 +19,20 @@ RigidBody crearCuerpo(float masa, Vec3 tamano, Vec3 posicion) {
     return c;
 }
 
+static Mat3 escalar(const Mat3& a, float k) {
+    Mat3 r = a;
+    for (auto& fila : r.m)
+        for (float& v : fila) v *= k;
+    return r;
+}
+
+void cambiarMasa(RigidBody& c, float masaNueva) {
+    float k = masaNueva / c.masa;  // I es proporcional a m
+    c.inerciaLocal = escalar(c.inerciaLocal, k);
+    c.inerciaLocalInv = escalar(c.inerciaLocalInv, 1.0f / k);
+    c.masa = masaNueva;
+}
+
 Vec3 calcularPar(Vec3 centro, Vec3 punto, Vec3 fuerza) {
     return cross(punto - centro, fuerza);
 }

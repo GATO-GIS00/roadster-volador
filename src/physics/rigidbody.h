@@ -4,7 +4,7 @@
 #include "physics/math3d.h"
 
 constexpr float GRAVEDAD = 9.81f;          // m/s²
-constexpr float MASA_COCHE = 2350.0f;      // kg
+constexpr float MASA_COCHE = 2350.0f;      // kg, coche vacío (sin gas en los COPV)
 constexpr Vec3 TAMANO_COCHE = {4.3f, 1.25f, 2.0f};  // largo, alto, ancho (m)
 
 struct RigidBody {
@@ -35,6 +35,10 @@ void aplicarFuerza(RigidBody& c, Vec3 fuerza);
 
 // Fuerza en un punto del mundo: empuja y además hace girar.
 void aplicarFuerzaEnPunto(RigidBody& c, Vec3 fuerza, Vec3 punto);
+
+// Cambia la masa (p. ej. al gastar gas). La inercia se escala en la misma
+// proporción: suponemos que el gas está repartido como el resto del coche.
+void cambiarMasa(RigidBody& c, float masaNueva);
 
 // Avanza el cuerpo dt segundos (Euler semi-implícito) y vacía los acumuladores.
 void integrar(RigidBody& c, float dt);
