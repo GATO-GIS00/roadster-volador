@@ -24,6 +24,8 @@ struct Camaras {
     bool introActiva = true;       // giro de presentación en marcha
     float tiempoIntro = 0;         // s desde que empezó el giro
     Vec3 rumbo{1, 0, 0};           // hacia dónde mira el coche (suavizado, horizontal)
+    Vec3 arriba{0, 1, 0};          // "arriba" para la persecución: el del coche si va
+                                   // pegado a una pared o al techo, el del mundo si no
 
     bool verRecuadro = true;
     RenderTexture2D recuadro{};    // aquí se pinta la vista lateral
@@ -39,7 +41,8 @@ void siguienteModo(Camaras& cam);
 const char* nombreModo(ModoCamara modo);
 
 // Mueve las cámaras un frame. "conduciendo" corta el giro de presentación.
-void actualizarCamaras(Camaras& cam, const RigidBody& coche, bool conduciendo, float dt);
+// "apoyado": el coche toca alguna superficie (suelo, pared o techo del túnel).
+void actualizarCamaras(Camaras& cam, const RigidBody& coche, bool conduciendo, bool apoyado, float dt);
 
 // ¿Se ve el recuadro? (activado con V y sin el giro de presentación en marcha)
 bool recuadroVisible(const Camaras& cam);

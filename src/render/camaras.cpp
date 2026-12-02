@@ -61,9 +61,11 @@ static void sincronizar(Desfase& d, const Camera3D& cam, Vec3 coche) {
 }
 
 // Persecución: detrás y un poco por encima, mirando un poco por delante del coche.
+// "Encima" del coche es cam.arriba: en el techo del túnel la cámara queda por
+// debajo del coche (dentro del túnel) en vez de atravesar el tejado.
 static void persecucion(Camaras& cam, const RigidBody& c, float dt) {
-    Vec3 offsetPos = -cam.rumbo * 7.5f + Vec3{0, 2.2f, 0};
-    Vec3 offsetObj = cam.rumbo * 1.5f + Vec3{0, 0.4f, 0};
+    Vec3 offsetPos = -cam.rumbo * 7.5f + cam.arriba * 2.2f;
+    Vec3 offsetObj = cam.rumbo * 1.5f + cam.arriba * 0.4f;
     seguirSuave(cam.principal, cam.desfasePrincipal, c.posicion, offsetPos, offsetObj, 4.0f, dt);
     cam.principal.fovy = 50.0f;
 }
@@ -117,6 +119,7 @@ void empezarIntro(Camaras& cam, const RigidBody& coche) {
     cam.introActiva = true;
     cam.tiempoIntro = 0;
     cam.rumbo = {1, 0, 0};
+    cam.arriba = {0, 1, 0};
     actualizarRumbo(cam, coche, 100.0f);  // dt grande: coge el rumbo de golpe
     intro(cam, coche);
     sincronizar(cam.desfasePrincipal, cam.principal, coche.posicion);
@@ -153,8 +156,16 @@ static void actualizarPrincipal(Camaras& cam, const RigidBody& c, float dt) {
     }
 }
 
-void actualizarCamaras(Camaras& cam, const RigidBody& c, bool conduciendo, float dt) {
+// Pegado a una superficie: el "arriba" del coche. En el aire: el del mundo,
+// para que la cámara no dé vueltas si el coche gira en un salto.
+static void actualizarArriba(Camaras& cam, const RigidBody& c, bool apoyado, float dt) {
+    Vec3 objetivo = apoyado ? direccionAMundo(c, {0, 1, 0}) : Vec3{0, 1, 0};
+    cam.arriba = normalize(cam.arriba + (objetivo - cam.arriba) * factorSuave(3.0f, dt));
+}
+
+void actualizarCamaras(Camaras& cam, const RigidBody& c, bool conduciendo, bool apoyado, float dt) {
     actualizarRumbo(cam, c, dt);
+    actualizarArriba(cam, c, apoyado, dt);
     if (cam.introActiva) {
         cam.tiempoIntro += dt;
         if (conduciendo || cam.tiempoIntro >= DURACION_INTRO) cam.introActiva = false;

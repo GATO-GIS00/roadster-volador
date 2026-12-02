@@ -6,15 +6,22 @@ constexpr float FUERZA_MOTOR = MASA_COCHE * GRAVEDAD * 1.1f;  // total, tracció
 constexpr float FUERZA_FRENO = MASA_COCHE * GRAVEDAD * 1.2f;  // total
 constexpr float GIRO_MAX = 0.55f;                             // rad (~31°)
 
+static Rueda crearRueda(Vec3 anclaje, bool delantera) {
+    Rueda r;
+    r.anclaje = anclaje;
+    r.delantera = delantera;
+    return r;
+}
+
 Ruedas crearRuedas() {
     // Centros de rueda del GLB: x = ±1,47, z = ±0,94. El anclaje queda 0,2 m
     // por encima del centro de la rueda en reposo (centro de masas a +0,1 m).
     const float x = 1.47f, z = 0.94f, y = 0.10f;
     Ruedas w;
-    w.r[0] = {{ x, y, -z}, true};   // delantera izquierda
-    w.r[1] = {{ x, y,  z}, true};   // delantera derecha
-    w.r[2] = {{-x, y, -z}, false};  // trasera izquierda
-    w.r[3] = {{-x, y,  z}, false};  // trasera derecha
+    w.r[0] = crearRueda({ x, y, -z}, true);   // delantera izquierda
+    w.r[1] = crearRueda({ x, y,  z}, true);   // delantera derecha
+    w.r[2] = crearRueda({-x, y, -z}, false);  // trasera izquierda
+    w.r[3] = crearRueda({-x, y,  z}, false);  // trasera derecha
     return w;
 }
 
@@ -33,11 +40,18 @@ static bool detectarSuelo(Rueda& r, const RigidBody& c, const Mundo& m) {
 }
 
 // Muelle + amortiguador: N = k·x + c·dx/dt (nunca tira del coche hacia el suelo).
+// Tope de suspensión (el "taco de goma"): muy rígido al final del recorrido.
+// Sin él, con la succión (3 g) el muelle se hundiría ~31 cm y los bajos rozarían.
+static float fuerzaTope(float compresion) {
+    return TOPE_RIGIDEZ * std::max(0.0f, compresion - TOPE_COMPRESION);
+}
+
 static float fuerzaSuspension(Rueda& r, float dt) {
     float nueva = SUSPENSION_REPOSO + RADIO_RUEDA - r.contacto.distancia;
     float velocidadCompresion = (nueva - r.compresion) / dt;
     r.compresion = nueva;
-    return std::max(0.0f, RIGIDEZ_MUELLE * nueva + AMORTIGUACION * velocidadCompresion);
+    float muelle = RIGIDEZ_MUELLE * nueva + fuerzaTope(nueva);
+    return std::max(0.0f, muelle + AMORTIGUACION * velocidadCompresion);
 }
 
 // Dirección "hacia delante" de la rueda, girada si es delantera y pegada al suelo.
@@ -99,4 +113,10 @@ bool cuatroRuedasEnSuelo(const Ruedas& ruedas) {
     for (const Rueda& r : ruedas.r)
         if (!r.enContacto) return false;
     return true;
+}
+
+bool algunaRuedaEnContacto(const Ruedas& ruedas) {
+    for (const Rueda& r : ruedas.r)
+        if (r.enContacto) return true;
+    return false;
 }

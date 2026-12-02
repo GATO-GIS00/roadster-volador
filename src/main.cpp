@@ -8,6 +8,7 @@
 #include "physics/contacts.h"
 #include "physics/propulsion.h"
 #include "physics/rigidbody.h"
+#include "physics/succion.h"
 #include "physics/wheels.h"
 #include "render/camaras.h"
 #include "render/chorros.h"
@@ -23,6 +24,7 @@ struct Simulacion {
     RigidBody coche;
     Ruedas ruedas;
     Propulsion propulsion;
+    Succion succion;
     Vec3 velocidadAnterior;
     float aceleracionG = 0;  // filtrada para que el HUD sea legible
 };
@@ -40,6 +42,14 @@ static Simulacion crearSimulacion() {
     s.propulsion = crearPropulsion();
     s.coche = crearCuerpo(masaTotal(s.propulsion), TAMANO_COCHE, SALIDA);  // 2.350 + 250 kg
     s.ruedas = crearRuedas();
+    s.succion = crearSuccion();
+    return s;
+}
+
+// R reinicia todo, pero el modo bug se mantiene (para repetir la toma del fallo).
+static Simulacion reiniciarSimulacion(const Simulacion& anterior) {
+    Simulacion s = crearSimulacion();
+    s.succion.bug = anterior.succion.bug;
     return s;
 }
 
@@ -60,6 +70,8 @@ static void pasoFisica(Simulacion& s, const Mundo& mundo, const Mandos& m, float
     aplicarFuerza(s.coche, {0, -s.coche.masa * GRAVEDAD, 0});
     activarToberas(s.propulsion, m.propulsion);
     aplicarPropulsion(s.propulsion, s.coche);
+    actualizarGiro(s.succion, dt);
+    aplicarSuccion(s.succion, s.coche, mundo);
     actualizarRuedas(s.ruedas, s.coche, mundo, m.conduccion, dt);
     resolverContactosCarroceria(s.coche, mundo, dt);
     integrar(s.coche, dt);
@@ -189,18 +201,34 @@ static void dibujarHudPropulsion(const Propulsion& p) {
     DrawText(TextFormat("Delta-v: %4.1f m/s (%3.0f km/h)", dv, dv * 3.6f), 24, 268, 20, RAYWHITE);
 }
 
+// (La fuente por defecto de raylib no tiene tildes: "SUCCION", no "SUCCIÓN".)
+static void dibujarHudSuccion(const Simulacion& s) {
+    const Succion& su = s.succion;
+    float agarre = agarreG(su, s.coche, algunaRuedaEnContacto(s.ruedas));
+    int alto = su.bug ? 142 : 116;
+    DrawRectangle(12, 304, 300, alto, Fade(BLACK, 0.55f));
+    DrawText(TextFormat("SUCCION: %s", su.encendida ? "ON" : "OFF"), 24, 314, 18, su.encendida ? LIME : GRAY);
+    DrawText(TextFormat("ventiladores %3.0f%%", su.giro * 100), 170, 314, 18, LIGHTGRAY);
+    DrawText(TextFormat("Delta P: %6.1f kPa", presionEfectiva(su) / 1000.0f), 24, 338, 20, RAYWHITE);
+    DrawText(TextFormat("Fuerza: %6.1f kN", su.fuerza / 1000.0f), 24, 364, 20, RAYWHITE);
+    DrawText(TextFormat("Agarre: %5.2f g", agarre), 24, 390, 20, RAYWHITE);
+    if (su.bug) DrawText("BUG: signo invertido", 24, 416, 20, RED);
+}
+
 // Ayuda de teclas, abajo a la izquierda (se oculta con H).
 static void dibujarAyuda(const Camaras& cam) {
     int y = GetScreenHeight();
     DrawText(TextFormat("C camara (%s)  V recuadro  H ayuda  F11 pantalla completa", nombreModo(cam.modo)),
-             12, y - 76, 18, RAYWHITE);
-    DrawText("W/S acelerar/frenar  A/D girar  R reiniciar", 12, y - 52, 18, RAYWHITE);
-    DrawText("ESPACIO principales  I/K cabeceo  J/L guinada  U/O alabeo", 12, y - 28, 18, RAYWHITE);
+             12, y - 100, 18, RAYWHITE);
+    DrawText("W/S acelerar/frenar  A/D girar  R reiniciar", 12, y - 76, 18, RAYWHITE);
+    DrawText("ESPACIO principales  I/K cabeceo  J/L guinada  U/O alabeo", 12, y - 52, 18, RAYWHITE);
+    DrawText("E succion  B modo bug (signo invertido)", 12, y - 28, 18, RAYWHITE);
 }
 
 static void dibujarHud(const Simulacion& s, const Camaras& cam, bool verAyuda) {
     dibujarHudConduccion(s);
     dibujarHudPropulsion(s.propulsion);
+    dibujarHudSuccion(s);
     if (verAyuda) dibujarAyuda(cam);
     DrawFPS(GetScreenWidth() - 90, 12);
 }
@@ -236,6 +264,12 @@ static void teclasDeVentana(Camaras& cam, bool& verAyuda) {
     if (IsKeyPressed(KEY_F11)) alternarPantallaCompleta();
 }
 
+// E enciende/apaga los ventiladores; B activa el "modo bug" para grabar el fallo.
+static void teclasSuccion(Succion& s) {
+    if (IsKeyPressed(KEY_E)) s.encendida = !s.encendida;
+    if (IsKeyPressed(KEY_B)) s.bug = !s.bug;
+}
+
 // --------------------------------(GATO GIS00)-------------------------------- main
 
 int main() {
@@ -254,10 +288,11 @@ int main() {
     float acumulador = 0;
     while (!WindowShouldClose()) {
         if (IsKeyPressed(KEY_R)) {
-            sim = crearSimulacion();
+            sim = reiniciarSimulacion(sim);
             empezarIntro(camaras, sim.coche);
         }
         teclasDeVentana(camaras, verAyuda);
+        teclasSuccion(sim.succion);
 
         // Paso fijo: la física siempre avanza en trozos de DT, pase lo que pase con los FPS.
         float frame = std::fmin(GetFrameTime(), MAX_FRAME);
@@ -269,7 +304,7 @@ int main() {
         }
 
         actualizarChorros(chorros, sim.propulsion, sim.coche, frame);
-        actualizarCamaras(camaras, sim.coche, hayTeclaConduccion(), frame);
+        actualizarCamaras(camaras, sim.coche, hayTeclaConduccion(), algunaRuedaEnContacto(sim.ruedas), frame);
 
         pintarRecuadro(camaras, escena);
         BeginDrawing();

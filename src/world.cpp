@@ -32,14 +32,59 @@ static void anadirRampa(Mundo& m) {
                                 {1.0f, fin.y - 0.6f, ancho}, {120, 80, 40}));
 }
 
-// Túnel paralelo a la pista (z = 40), techo a 4,5 m para circular boca abajo.
+// ---------------------------------------------------------------- túnel
+
+// Túnel paralelo a la pista, de x = 20 a x = 200, centrado en z = 40.
+// Sección: suelo, cuarto de tubo, pared, cuarto de tubo y techo (a cada lado),
+// para que con la succión el coche pueda subir rodando de lado a la pared y al techo.
+constexpr float TUNEL_X0 = 20, TUNEL_X1 = 200, TUNEL_Z = 40;  // 180 m: da tiempo a subir al techo
+// El radio manda: con 2,5 m el coche (2 m de ancho) abarcaba 43° de curva, el
+// centro del suelo quedaba a 0,3-0,5 m de la superficie y la succión se perdía.
+// Con 6 m abarca 18° y el hueco solo crece ~5 cm. Por eso el túnel es casi un tubo.
+constexpr float TUNEL_ALTO = 12.0f, TUNEL_ANCHO = 16.0f;
+constexpr float TUNEL_RADIO = 6.0f;        // radio de los cuartos de tubo
+constexpr int TUNEL_TRAMOS = 12;           // cajas por cuarto de tubo (7,5° cada una)
+constexpr float TUNEL_GROSOR = 0.4f;
+constexpr Color3 HORMIGON{150, 150, 160};
+
+// Placa a lo largo de todo el túnel. Su cara interior tiene el centro en
+// (y, z) = "cara", mira hacia "normal" (hacia dentro) y mide "ancho".
+static Caja placaTunel(float caraY, float caraZ, float normalY, float normalZ, float ancho) {
+    float largo = TUNEL_X1 - TUNEL_X0;
+    Vec3 normal{0, normalY, normalZ};
+    Vec3 cara{(TUNEL_X0 + TUNEL_X1) * 0.5f, caraY, caraZ};
+    float angulo = std::atan2(normalZ, normalY);  // gira el +Y de la caja hasta la normal
+    return {cara - normal * (TUNEL_GROSOR * 0.5f), {largo * 0.5f, TUNEL_GROSOR * 0.5f, ancho * 0.5f},
+            quatFromAxisAngle({1, 0, 0}, angulo), HORMIGON};
+}
+
+// Cuarto de tubo con centro (cy, cz). "sy" y "sz" (±1) eligen la esquina:
+// el arco va de la dirección (sy, 0) a la (0, sz) en el plano (y, z).
+static void cuartoDeTubo(Mundo& m, float cy, float cz, float sy, float sz) {
+    const float paso = (PI_F / 2) / TUNEL_TRAMOS;
+    for (int i = 0; i < TUNEL_TRAMOS; i++) {
+        float b = (i + 0.5f) * paso;                       // ángulo en el centro del tramo
+        float dy = sy * std::cos(b), dz = sz * std::sin(b);
+        float r = TUNEL_RADIO * std::cos(paso * 0.5f);     // la cuerda queda un pelín dentro
+        float ancho = 2 * TUNEL_RADIO * std::sin(paso * 0.5f) + 0.05f;  // solapa para no dejar rendijas
+        m.cajas.push_back(placaTunel(cy + dy * r, cz + dz * r, -dy, -dz, ancho));
+    }
+}
+
 static void anadirTunel(Mundo& m) {
-    const float x0 = 20, x1 = 100, zc = 40, alto = 4.5f, ancho = 10;
-    float largo = x1 - x0, xc = (x0 + x1) * 0.5f;
-    Color3 hormigon{150, 150, 160};
-    m.cajas.push_back(cajaRecta({xc, alto + 0.25f, zc}, {largo, 0.5f, ancho + 1}, hormigon));
-    m.cajas.push_back(cajaRecta({xc, alto * 0.5f, zc - ancho * 0.5f - 0.25f}, {largo, alto, 0.5f}, hormigon));
-    m.cajas.push_back(cajaRecta({xc, alto * 0.5f, zc + ancho * 0.5f + 0.25f}, {largo, alto, 0.5f}, hormigon));
+    const float zIzq = TUNEL_Z - TUNEL_ANCHO * 0.5f, zDer = TUNEL_Z + TUNEL_ANCHO * 0.5f;
+    const float R = TUNEL_RADIO, H = TUNEL_ALTO;
+    // Cuartos de tubo: suelo-pared y pared-techo, a cada lado.
+    cuartoDeTubo(m, R,     zIzq + R, -1, -1);
+    cuartoDeTubo(m, H - R, zIzq + R,  1, -1);
+    cuartoDeTubo(m, R,     zDer - R, -1,  1);
+    cuartoDeTubo(m, H - R, zDer - R,  1,  1);
+    // Tramos rectos: paredes (si sobra altura) y techo. El suelo es el del mundo.
+    if (H > 2 * R) {
+        m.cajas.push_back(placaTunel(H * 0.5f, zIzq, 0,  1, H - 2 * R));
+        m.cajas.push_back(placaTunel(H * 0.5f, zDer, 0, -1, H - 2 * R));
+    }
+    m.cajas.push_back(placaTunel(H, TUNEL_Z, -1, 0, TUNEL_ANCHO - 2 * R));
 }
 
 // Camión cruzado en la pista (x = 120), 4,1 m de alto en total.
