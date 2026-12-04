@@ -6,6 +6,7 @@
 #include "raylib.h"
 #include "raymath.h"
 #include "physics/contacts.h"
+#include "physics/estabilizador.h"
 #include "physics/propulsion.h"
 #include "physics/rigidbody.h"
 #include "physics/succion.h"
@@ -25,6 +26,7 @@ struct Simulacion {
     Ruedas ruedas;
     Propulsion propulsion;
     Succion succion;
+    Estabilizador estabilizador;
     Vec3 velocidadAnterior;
     float aceleracionG = 0;  // filtrada para que el HUD sea legible
 };
@@ -43,13 +45,32 @@ static Simulacion crearSimulacion() {
     s.coche = crearCuerpo(masaTotal(s.propulsion), TAMANO_COCHE, SALIDA);  // 2.350 + 250 kg
     s.ruedas = crearRuedas();
     s.succion = crearSuccion();
+    s.estabilizador = crearEstabilizador();
     return s;
 }
 
-// R reinicia todo, pero el modo bug se mantiene (para repetir la toma del fallo).
+// R reinicia todo, pero el modo bug, el PID on/off y sus ganancias se mantienen
+// (para repetir la misma toma). La integral y el error previo sí se borran.
 static Simulacion reiniciarSimulacion(const Simulacion& anterior) {
     Simulacion s = crearSimulacion();
     s.succion.bug = anterior.succion.bug;
+    s.estabilizador = anterior.estabilizador;
+    reiniciarEstabilizador(s.estabilizador);
+    return s;
+}
+
+// G: el coche al principio de la recta del medio looping, mirando a la curva,
+// ya lanzado y con los ventiladores a tope. Igual cada vez, para repetir la toma.
+// Como R, rellena el gas; el PID y el modo bug se quedan como estén.
+constexpr float VELOCIDAD_LOOPING = 30.0f;   // m/s (108 km/h): sale a ~17 m/s y vuela ~3 s
+
+static Simulacion prepararLooping(const Simulacion& anterior) {
+    Simulacion s = reiniciarSimulacion(anterior);
+    s.coche.posicion = inicioLooping() + SALIDA;
+    s.coche.velocidad = {VELOCIDAD_LOOPING, 0, 0};
+    s.velocidadAnterior = s.coche.velocidad;   // sin pico falso en el HUD de aceleración
+    s.succion.encendida = true;
+    s.succion.giro = 1.0f;                     // sin esperar la rampa de 0,5 s
     return s;
 }
 
@@ -68,7 +89,9 @@ static void actualizarGas(Simulacion& s, float dt) {
 
 static void pasoFisica(Simulacion& s, const Mundo& mundo, const Mandos& m, float dt) {
     aplicarFuerza(s.coche, {0, -s.coche.masa * GRAVEDAD, 0});
-    activarToberas(s.propulsion, m.propulsion);
+    MandosPropulsion toberas = m.propulsion;  // el PID puede sustituir las de actitud
+    estabilizar(s.estabilizador, s.coche, !algunaRuedaEnContacto(s.ruedas), toberas, dt);
+    activarToberas(s.propulsion, toberas);
     aplicarPropulsion(s.propulsion, s.coche);
     actualizarGiro(s.succion, dt);
     aplicarSuccion(s.succion, s.coche, mundo);
@@ -215,20 +238,45 @@ static void dibujarHudSuccion(const Simulacion& s) {
     if (su.bug) DrawText("BUG: signo invertido", 24, 416, 20, RED);
 }
 
+static const char* textoEstadoPID(EstadoPID estado) {
+    switch (estado) {
+        case EstadoPID::Actuando: return "actuando";
+        case EstadoPID::Manual: return "manual (I/K/J/L/U/O)";
+        case EstadoPID::Apoyado: return "en espera (ruedas)";
+        default: return "";
+    }
+}
+
+// Debajo del de succión (que mide 142 px con el modo bug a la vista).
+static void dibujarHudPID(const Estabilizador& e) {
+    const int y = 454;
+    DrawRectangle(12, y, 300, 112, Fade(BLACK, 0.55f));
+    DrawText(e.encendido ? "PID ON" : "PID OFF", 24, y + 10, 20, e.encendido ? GREEN : RED);
+    DrawText(textoEstadoPID(e.estado), 110, y + 13, 16, LIGHTGRAY);
+    DrawText(TextFormat("Kp %4.1f  Ki %4.2f  Kd %4.1f", e.cabeceo.Kp, e.cabeceo.Ki, e.cabeceo.Kd),
+             24, y + 36, 20, RAYWHITE);
+    DrawText(TextFormat("Error: %5.1f grados", e.inclinacion * RAD2DEG), 24, y + 62, 20, RAYWHITE);
+    DrawText(TextFormat("cabeceo %+6.1f  alabeo %+6.1f", e.errorCabeceo * RAD2DEG, e.errorAlabeo * RAD2DEG),
+             24, y + 88, 16, LIGHTGRAY);
+}
+
 // Ayuda de teclas, abajo a la izquierda (se oculta con H).
 static void dibujarAyuda(const Camaras& cam) {
     int y = GetScreenHeight();
+    DrawText("P PID on/off  T lanzamiento con giro  1/2 Kp  3/4 Ki  5/6 Kd  0 por defecto",
+             12, y - 124, 18, RAYWHITE);
     DrawText(TextFormat("C camara (%s)  V recuadro  H ayuda  F11 pantalla completa", nombreModo(cam.modo)),
              12, y - 100, 18, RAYWHITE);
     DrawText("W/S acelerar/frenar  A/D girar  R reiniciar", 12, y - 76, 18, RAYWHITE);
     DrawText("ESPACIO principales  I/K cabeceo  J/L guinada  U/O alabeo", 12, y - 52, 18, RAYWHITE);
-    DrawText("E succion  B modo bug (signo invertido)", 12, y - 28, 18, RAYWHITE);
+    DrawText("E succion  B modo bug (signo invertido)  G medio looping", 12, y - 28, 18, RAYWHITE);
 }
 
 static void dibujarHud(const Simulacion& s, const Camaras& cam, bool verAyuda) {
     dibujarHudConduccion(s);
     dibujarHudPropulsion(s.propulsion);
     dibujarHudSuccion(s);
+    dibujarHudPID(s.estabilizador);
     if (verAyuda) dibujarAyuda(cam);
     DrawFPS(GetScreenWidth() - 90, 12);
 }
@@ -251,7 +299,7 @@ static void alternarPantallaCompleta() {
 // ¿Está pulsando alguna tecla de conducción o de toberas? (corta el giro de presentación)
 static bool hayTeclaConduccion() {
     const int teclas[] = {KEY_W, KEY_A, KEY_S, KEY_D, KEY_SPACE,
-                          KEY_I, KEY_K, KEY_J, KEY_L, KEY_U, KEY_O};
+                          KEY_I, KEY_K, KEY_J, KEY_L, KEY_U, KEY_O, KEY_T};
     for (int t : teclas)
         if (IsKeyDown(t)) return true;
     return false;
@@ -268,6 +316,20 @@ static void teclasDeVentana(Camaras& cam, bool& verAyuda) {
 static void teclasSuccion(Succion& s) {
     if (IsKeyPressed(KEY_E)) s.encendida = !s.encendida;
     if (IsKeyPressed(KEY_B)) s.bug = !s.bug;
+}
+
+// P enciende/apaga el PID; T lanza el coche girando; 1..6 ajustan ganancias; 0 las restaura.
+static void teclasPID(Simulacion& s) {
+    Estabilizador& e = s.estabilizador;
+    if (IsKeyPressed(KEY_P)) e.encendido = !e.encendido;
+    if (IsKeyPressed(KEY_T)) lanzarConGiro(s.coche);
+    if (IsKeyPressed(KEY_ONE)) cambiarGanancias(e, -0.5f, 0, 0);
+    if (IsKeyPressed(KEY_TWO)) cambiarGanancias(e, +0.5f, 0, 0);
+    if (IsKeyPressed(KEY_THREE)) cambiarGanancias(e, 0, -0.1f, 0);
+    if (IsKeyPressed(KEY_FOUR)) cambiarGanancias(e, 0, +0.1f, 0);
+    if (IsKeyPressed(KEY_FIVE)) cambiarGanancias(e, 0, 0, -0.5f);
+    if (IsKeyPressed(KEY_SIX)) cambiarGanancias(e, 0, 0, +0.5f);
+    if (IsKeyPressed(KEY_ZERO)) gananciasPorDefecto(e);
 }
 
 // --------------------------------(GATO GIS00)-------------------------------- main
@@ -291,8 +353,13 @@ int main() {
             sim = reiniciarSimulacion(sim);
             empezarIntro(camaras, sim.coche);
         }
+        if (IsKeyPressed(KEY_G)) {
+            sim = prepararLooping(sim);
+            camaras.introActiva = false;   // directo a la cámara que esté elegida
+        }
         teclasDeVentana(camaras, verAyuda);
         teclasSuccion(sim.succion);
+        teclasPID(sim);
 
         // Paso fijo: la física siempre avanza en trozos de DT, pase lo que pase con los FPS.
         float frame = std::fmin(GetFrameTime(), MAX_FRAME);

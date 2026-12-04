@@ -32,6 +32,8 @@ add_executable(roadster_volador
   src/physics/contacts.cpp
   src/physics/propulsion.cpp
   src/physics/succion.cpp
+  src/physics/pid.cpp
+  src/physics/estabilizador.cpp
   src/render/chorros.cpp
   src/render/camaras.cpp
 )

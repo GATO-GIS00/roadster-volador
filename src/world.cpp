@@ -98,12 +98,64 @@ static void anadirCamion(Mundo& m) {
     m.cajas.push_back(cajaRecta({x, 2.2f, -7.6f}, {2.5f, 2.4f, 2.4f}, cabina));    // cabina
 }
 
+// ---------------------------------------------------------------- medio looping
+
+// En z = -60, lejos de todo. Recta de entrada hacia +X y, en x = LOOP_X, una
+// curva de radio 8 m que sube, pasa la vertical y se corta a 142,5°. El coche
+// sale lanzado hacia arriba y hacia atrás, inclinado y casi boca abajo.
+// (A 180° salía en horizontal: caía 16 m en 1,7 s, y con toberas de 2000 N
+// no da tiempo a girar 180°. Cortando antes, sube a ~21 m y vuela ~3 s.
+// Con 135° o 120° vuela más, pero sin PID ya cae casi de ruedas él solo.)
+constexpr float LOOP_X = 100, LOOP_Z = -60;
+constexpr float LOOP_RADIO = 8.0f, LOOP_ANCHO = 6.0f, LOOP_RECTA = 40.0f;
+constexpr float LOOP_GRADOS = 142.5f;      // dónde se acaba la curva (19 tramos)
+constexpr float LOOP_PASO = 7.5f;          // grados por tramo, como en el túnel
+constexpr int LOOP_TRAMOS = (int)(LOOP_GRADOS / LOOP_PASO + 0.5f);
+constexpr float LOOP_GROSOR = 0.4f;
+constexpr Color3 PISTA{60, 110, 170}, ATERRIZAJE{90, 140, 90};
+
+// Tramo de la curva. "b" es el ángulo desde el punto más bajo: la superficie
+// está en C + r·(sen b, -cos b) y mira hacia el centro C, (-sen b, cos b).
+static Caja tramoLooping(float b, float r, float largo) {
+    Vec3 centroCurva{LOOP_X, LOOP_RADIO, LOOP_Z};
+    Vec3 normal{-std::sin(b), std::cos(b), 0};
+    Vec3 cara = centroCurva - normal * r;
+    return {cara - normal * (LOOP_GROSOR * 0.5f), {largo * 0.5f, LOOP_GROSOR * 0.5f, LOOP_ANCHO * 0.5f},
+            quatFromAxisAngle({0, 0, 1}, b), PISTA};   // gira el +Y de la caja hasta la normal
+}
+
+static void curvaLooping(Mundo& m) {
+    const float paso = LOOP_GRADOS * PI_F / 180.0f / LOOP_TRAMOS;
+    float r = LOOP_RADIO * std::cos(paso * 0.5f);                   // la cuerda queda un pelín dentro
+    float largo = 2 * LOOP_RADIO * std::sin(paso * 0.5f) + 0.05f;   // solapa para no dejar rendijas
+    for (int i = 0; i < LOOP_TRAMOS; i++)
+        m.cajas.push_back(tramoLooping((i + 0.5f) * paso, r, largo));
+}
+
+// Placa casi a ras de suelo (5 mm por encima, para que no parpadee con él).
+static void placaSuelo(Mundo& m, float x0, float x1, float ancho, float alto, Color3 color) {
+    m.cajas.push_back(cajaRecta({(x0 + x1) * 0.5f, alto - 0.05f, LOOP_Z}, {x1 - x0, 0.1f, ancho}, color));
+}
+
+static void anadirLooping(Mundo& m) {
+    // Zona de aterrizaje: el coche sale hacia -X y cae hacia x = 60 (con la G a
+    // 30 m/s); según la velocidad, entre x = 44 y x = 67. Sigue rodando hacia -X.
+    placaSuelo(m, LOOP_X - 85, LOOP_X - 25, 30, 0.005f, ATERRIZAJE);
+    placaSuelo(m, LOOP_X - LOOP_RECTA, LOOP_X + 0.5f, LOOP_ANCHO, 0.01f, PISTA);  // recta de entrada
+    curvaLooping(m);
+}
+
+Vec3 inicioLooping() {
+    return {LOOP_X - LOOP_RECTA + 3, 0, LOOP_Z};   // +3: el coche entero sobre la recta
+}
+
 Mundo crearMundo() {
     Mundo m;
     anadirSuelo(m);
     anadirRampa(m);
     anadirTunel(m);
     anadirCamion(m);
+    anadirLooping(m);
     return m;
 }
 

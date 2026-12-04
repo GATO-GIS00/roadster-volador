@@ -5,9 +5,13 @@ constexpr float RIGIDEZ_CHOQUE = 200000.0f;    // N/m
 constexpr float AMORTIGUACION_CHOQUE = 20000.0f;  // N·s/m
 constexpr float ROCE_CARROCERIA = 0.6f;
 
-// Caja de colisión: no llega tan abajo como las ruedas (los bajos quedan a -0,4 m).
-constexpr Vec3 CAJA_CENTRO = {0.0f, 0.15f, 0.0f};
-constexpr Vec3 CAJA_SEMI = {2.15f, 0.55f, 0.95f};
+// Caja de colisión: solo se comprueban sus 8 esquinas, y todas están en las
+// puntas del coche (x = ±2,15). Abajo quedan a -0,25 m: el paragolpes está más
+// alto que el suelo del coche (ángulo de ataque y de salida, ~24°). Con -0,4 m,
+// en la curva de 8 m del medio looping las puntas se clavaban y lo frenaban.
+// Arriba siguen a +0,70 m (el techo).
+constexpr Vec3 CAJA_CENTRO = {0.0f, 0.225f, 0.0f};
+constexpr Vec3 CAJA_SEMI = {2.15f, 0.475f, 0.95f};
 
 static Vec3 esquinaLocal(int i) {
     return {CAJA_CENTRO.x + (i & 1 ? CAJA_SEMI.x : -CAJA_SEMI.x),

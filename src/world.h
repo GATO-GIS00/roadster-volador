@@ -27,6 +27,9 @@ struct Mundo {
 
 Mundo crearMundo();
 
+// Comienzo de la recta del medio looping, a ras de suelo (la recta va hacia +X).
+Vec3 inicioLooping();
+
 // Rayo contra todas las cajas: devuelve el impacto más cercano dentro de maxDist.
 bool lanzarRayo(const Mundo& m, Vec3 origen, Vec3 dir, float maxDist, Impacto& out);
 
